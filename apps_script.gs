@@ -11,7 +11,12 @@ function doPost(e) {
     const book = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = book.getSheetByName(SHEET) || book.insertSheet(SHEET);
     if (sheet.getLastRow() === 0) sheet.appendRow(Object.keys(row));
-    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    let header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const missing = Object.keys(row).filter(k => !header.includes(k));     // new fields from a newer game version
+    if (missing.length) {
+      sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+      header = header.concat(missing);
+    }
     sheet.appendRow(header.map(k => k in row ? String(row[k]).slice(0, 49000) : ""));
   } finally {
     lock.releaseLock();

@@ -5,7 +5,10 @@ import { Drone, gaussian } from './sim.js';
 import { SHEET_URL } from './config.js';
 
 const $ = id => document.getElementById(id);
-const HARD_HIT = 25, LIMIT = 60, STEP = 0.04, SMOKE_GRAY = 150 / 255;
+const HARD_HIT = 25, LIMIT = 60, STEP = 0.04, SMOKE_GRAY = 150 / 255, VERSION = 'web-2';
+// Damage (web-2): a touch costs ((peak force - 10 N) / 10)^2 health, at most 40, so bumps under
+// 10 N are free, 25 N costs about 2, 40 N 9, 60 N 25 and 70 N or more 36-40. At 0 the drone is broken.
+const damageOf = peak => Math.min(40, Math.max(0, (peak - 10) / 10) ** 2);
 const store = {      // browser storage can be missing or blocked: the game works without it
   get(k) { try { return JSON.parse(localStorage.getItem('smoky.' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('smoky.' + k, JSON.stringify(v)); } catch { } },
@@ -19,6 +22,9 @@ function mulberry(seed) {
 const player = store.get('player') ?? 100000 + Math.floor(Math.random() * 900000);
 store.set('player', player);
 let profile = store.get('profile') ?? {};
+if (store.get('version') !== VERSION) {      // a new version of the game: start the 20 flights again
+  store.set('done', 0); store.set('all', []); store.set('version', VERSION);
+}
 let done = store.get('done') ?? 0;
 
 // 20 flights: every room type at every smoke level, shuffled for this player
@@ -140,6 +146,14 @@ function fly(mujoco, R, item, practice) {
     const d = new Drone(mujoco, item.flight, R.constants, R.mixer);
     buildRoom(item.flight, R.constants);
     let bearing = 0.2 * gaussian(Math.random), forces = [], trace = [], path = 0, last = d.pose(), flash = 0, acc = 0, prev = performance.now(), quit = false;
+    let health = 100, peak = 0, broke = false;       // peak force of the touch going on now
+    const showHealth = () => {
+      const h = Math.max(0, health);
+      $('hlabel').textContent = `Drone ${h.toFixed(0)}%`;
+      $('fill').style.width = `${h}%`;
+      $('fill').style.background = h > 60 ? '#49e07a' : h > 30 ? '#f2b233' : '#ff4b2b';
+    };
+    $('health').hidden = false; showHealth();
     $('panel').hidden = true; onKey = k => { if (k === 'r') quit = true; };
     const smokeText = item.smoke ? `visibility ${item.smoke} m` : 'clear air';
     function tick(now) {
@@ -148,10 +162,14 @@ function fly(mujoco, R, item, practice) {
       for (let n = 0; acc >= STEP && n < 3 && !over; n++, acc -= STEP) {
         const s = readStick(), f = d.step(s), p = d.pose();
         if (f > 5 && (forces.at(-1) ?? 0) <= 5) flash = 6;
+        if (f > 5) {                   // damage grows with the touch's peak force, as it happens
+          if (f > peak) { health -= damageOf(f) - damageOf(peak); peak = f; showHealth(); }
+        } else peak = 0;
+        if (health <= 0) broke = true;
         forces.push(f); path += Math.hypot(p.x - last.x, p.y - last.y); last = p;
         trace.push([...s.map(v => +v.toFixed(2)), +p.x.toFixed(3), +p.y.toFixed(3), +p.yaw.toFixed(3), +f.toFixed(1)]);
         bearing = Math.exp(-0.01) * bearing + Math.sqrt(1 - Math.exp(-0.02)) * 0.2 * gaussian(Math.random);
-        over = d.reached || d.flipped() || forces.length * STEP >= LIMIT;
+        over = d.reached || d.flipped() || broke || forces.length * STEP >= LIMIT;
       }
       const p = d.pose(), dx = item.flight.goal[0] - p.x, dy = item.flight.goal[1] - p.y;
       $('needle').setAttribute('transform', `rotate(${-(Math.atan2(dy, dx) - p.yaw + bearing) * 180 / Math.PI})`);
@@ -161,11 +179,13 @@ function fly(mujoco, R, item, practice) {
       frameView(d, item.smoke); shimmer();
       if (!over) return requestAnimationFrame(tick);
       const max = Math.max(0, ...forces), hits = forces.filter((f, i) => f > HARD_HIT && (i === 0 || forces[i - 1] <= HARD_HIT)).length;
-      const how = d.reached ? 'You made it!' : quit ? 'Gave up' : d.flipped() ? 'Crashed' : 'Out of time';
+      const how = d.reached ? 'You made it!' : quit ? 'Gave up' : broke ? 'The drone is too damaged to fly' : d.flipped() ? 'Crashed' : 'Out of time';
+      $('health').hidden = true;
       d.free();
-      resolve({ how, row: { id: `${player}-${item.flight.seed}`, player, when: new Date().toISOString(), version: 'web-1', room: item.flight.kind,
+      resolve({ how, damage: 100 - Math.max(0, health), row: { id: `${player}-${item.flight.seed}-${VERSION}`, player, when: new Date().toISOString(), version: VERSION, room: item.flight.kind,
         layout: item.flight.layout, seed: item.flight.seed, visibility: item.smoke || 'clear', reached: +d.reached, clean: +(d.reached && max < HARD_HIT),
         gave_up: +quit, seconds: +(forces.length * STEP).toFixed(2), hard_hits: hits, max_force: +max.toFixed(1), path_m: +path.toFixed(2),
+        damage: +(100 - Math.max(0, health)).toFixed(1), broke: +broke,
         drone_experience: profile.drone_experience ?? '', gaming: profile.gaming ?? '', trace: JSON.stringify(trace.filter((_, i) => i % 2 === 0)) } });
     }
     requestAnimationFrame(tick);
@@ -190,12 +210,14 @@ async function main() {
     store.set('profile', profile);
   }
   send();
-  const controls = 'Fly to the green beam. The arrow shows roughly where it is.\nW/S or ↑/↓ forward and back · ←/→ turn · A/D slide · R give up';
+  const controls = 'Fly to the green beam. The arrow shows roughly where it is.\nW/S or ↑/↓ forward and back · ←/→ turn · A/D slide · R give up\n\n'
+    + 'Careful: hitting things damages the drone (top right). Light bumps are free, hard crashes cost a lot. At 0% it can\'t fly.';
+  const total = () => (store.get('all') ?? []).reduce((s, x) => s + (x.damage ?? 0), 0);
   if (done === 0) {
     for (const [n, item] of R.practice.map((f, i) => [i, { flight: f, smoke: i ? 2 : 0 }])) {
       await waitW(`${controls}\n\nPractice flight ${n + 1} of 2 (not saved)`);
       const r = await fly(mujoco, R, item, true);
-      await waitW(`${r.how}\nThat was practice.\n\n${n ? 'Now the real ones: 20 flights' : 'One more practice, with smoke'}`);
+      await waitW(`${r.how}\nDamage taken: ${r.damage.toFixed(0)}%. That was practice.\n\n${n ? 'Now the real ones: 20 flights' : 'One more practice, with smoke'}`);
     }
   }
   while (done < flights.length) {
@@ -203,10 +225,12 @@ async function main() {
     const r = await fly(mujoco, R, flights[done], false);
     keep(r.row); done++; store.set('done', done);
     const n = (store.get('all') ?? []).filter(x => x.clean).length;
-    if (done < flights.length) await waitW(`${r.how}\n${r.row.seconds.toFixed(0)} s, ${r.row.hard_hits} hard hit${r.row.hard_hits === 1 ? '' : 's'}, worst ${r.row.max_force.toFixed(0)} N\n\nClean arrivals so far: ${n} of ${done}`);
+    if (done < flights.length) await waitW(`${r.how}\n${r.row.seconds.toFixed(0)} s, damage taken ${r.damage.toFixed(0)}%, worst hit ${r.row.max_force.toFixed(0)} N\n\n`
+      + `Clean arrivals so far: ${n} of ${done} · Average damage: ${(total() / done).toFixed(0)}% per flight`);
   }
   const backup = () => { $('small').replaceChildren(Object.assign(document.createElement('textarea'), { value: btoa(JSON.stringify(store.get('all'))), readOnly: true })); };
-  screen(`All done, thank you!\nClean arrivals: ${(store.get('all') ?? []).filter(x => x.clean).length} of ${flights.length}`,
+  screen(`All done, thank you!\nClean arrivals: ${(store.get('all') ?? []).filter(x => x.clean).length} of ${flights.length}\n`
+    + `Average damage: ${(total() / flights.length).toFixed(0)}% per flight (lower is better)`,
     [['Show a backup code', backup]], SHEET_URL ? `Your results were sent. Player ${player}.` : `Please send the person who shared this the backup code. Player ${player}.`);
 }
 main();
