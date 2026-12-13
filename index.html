@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smoky Room</title>
+<style>
+:root{--pink:#ff4dc4;--ink:#f3eef2;--soft:#b9adb6;--panel:rgba(18,16,20,.9)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d0b0e;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+#stage{position:relative;width:min(100vw,calc(100vh*4/3));aspect-ratio:4/3;margin:auto;top:50%;transform:translateY(-50%);background:#555}
+#view,#grain{position:absolute;inset:0;width:100%;height:100%;display:block}
+#grain{pointer-events:none;opacity:.22;mix-blend-mode:overlay}
+#hud{position:absolute;left:14px;top:10px;font-weight:600;text-shadow:0 1px 3px #000;font-size:clamp(13px,1.8vw,18px)}
+#clock{position:absolute;right:14px;top:10px;font-weight:600;text-shadow:0 1px 3px #000;font-size:clamp(13px,1.8vw,18px)}
+#arrow{position:absolute;left:50%;top:5%;width:64px;height:64px;margin-left:-32px}
+#hit{position:absolute;inset:0;border:clamp(6px,1.4vw,14px) solid #ff4b2b;display:none;pointer-events:none}
+#panel{position:absolute;left:8%;right:8%;top:16%;bottom:16%;background:var(--panel);border:3px solid var(--pink);border-radius:10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4%;gap:14px}
+#panel[hidden]{display:none}
+#msg{font-size:clamp(15px,2.2vw,22px);font-weight:600;white-space:pre-line;max-width:34em}
+#buttons{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:8px;border:2px solid var(--pink);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--pink);color:#1a0b16}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#small{font-size:13px;color:var(--soft);max-width:40em}
+textarea{width:100%;height:5em;font:12px monospace;background:#000;color:#ddd;border:1px solid #555}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" aria-label="The drone's camera view"></canvas>
+  <canvas id="grain" width="160" height="120"></canvas>
+  <div id="hit"></div>
+  <svg id="arrow" viewBox="-32 -32 64 64" aria-hidden="true"><g id="needle"><line x1="0" y1="20" x2="0" y2="-18" stroke="#49e07a" stroke-width="6" stroke-linecap="round"/><circle cx="0" cy="-20" r="8" fill="#49e07a"/></g></svg>
+  <div id="hud">Loading…</div>
+  <div id="clock"></div>
+  <div id="panel"><div id="msg">Loading the drone (about 6 MB)…</div><div id="buttons"></div><div id="small"></div></div>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
