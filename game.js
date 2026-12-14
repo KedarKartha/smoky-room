@@ -5,7 +5,7 @@ import { Drone, gaussian } from './sim.js';
 import { SHEET_URL } from './config.js';
 
 const $ = id => document.getElementById(id);
-const HARD_HIT = 25, LIMIT = 60, STEP = 0.04, SMOKE_GRAY = 150 / 255, VERSION = 'web-3';
+const HARD_HIT = 25, LIMIT = 60, STEP = 0.04, SMOKE_GRAY = 150 / 255, VERSION = 'web-4';
 // Damage (web-2): a touch costs ((peak force - 10 N) / 10)^2 health, at most 40, so bumps under
 // 10 N are free, 25 N costs about 2, 40 N 9, 60 N 25 and 70 N or more 36-40. At 0 the drone is broken.
 const damageOf = peak => Math.min(40, Math.max(0, (peak - 10) / 10) ** 2);
@@ -34,10 +34,11 @@ function mulberry(seed) {
 const player = store.get('player') ?? 100000 + Math.floor(Math.random() * 900000);
 store.set('player', player);
 let profile = store.get('profile') ?? {};
-if (!['web-2', VERSION].includes(store.get('version'))) {   // from web-1: start the 20 flights again
+if (!['web-2', 'web-3', VERSION].includes(store.get('version'))) {   // from web-1: start the 20 flights again
   store.set('done', 0); store.set('all', []);
 }
-store.set('version', VERSION);              // web-2 -> web-3 only adds the score, so progress is kept
+if (store.get('version') !== VERSION) { store.set('mdone', 0); store.set('mall', []); }   // web-4: new marathon buildings
+store.set('version', VERSION);              // standard progress carries over (its rooms are unchanged)
 let done = store.get('done') ?? 0;
 
 // 20 flights: every room type at every smoke level, shuffled for this player
@@ -107,17 +108,12 @@ function drawPlan(f) {
     g.fillStyle = '#cfcfd6';
     for (const [x, y, sx, sy] of f.plan) g.fillRect(X(x - sx), Y(y + sy), Math.max(1.5, 2 * sx * mapScale), Math.max(1.5, 2 * sy * mapScale));
     g.fillStyle = '#49e07a'; g.beginPath(); g.arc(X(f.goal[0]), Y(f.goal[1]), 4, 0, 7); g.fill();
+    const q = f.qpos; g.strokeStyle = '#ff4dc4'; g.lineWidth = 2; g.beginPath(); g.arc(X(q[0]), Y(q[1]), 4, 0, 7); g.stroke();   // where you started
     return [X, Y];
   };
   cv.base();
 }
-function markPlan(p) {
-  if (!mapArena) return;
-  const cv = $('map'), g = cv.getContext('2d'), [X, Y] = cv.base();
-  g.fillStyle = '#ff4dc4'; g.beginPath(); g.arc(X(p.x), Y(p.y), 4, 0, 7); g.fill();
-  g.strokeStyle = '#ff4dc4'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(p.x), Y(p.y));
-  g.lineTo(X(p.x + 0.9 * Math.cos(p.yaw)), Y(p.y + 0.9 * Math.sin(p.yaw))); g.stroke();
-}
+function markPlan(p) { }   // web-4: no "you are here" on the map, like a real paper floor plan
 function buildRoom(f, C) {
   room.clear();
   const [hx, hy] = f.arena ?? [C.arena_half, C.arena_half], c = C.ceiling;
@@ -225,6 +221,7 @@ function fly(mujoco, R, item, practice) {
       }
       const p = d.pose(), dx = item.flight.goal[0] - p.x, dy = item.flight.goal[1] - p.y;
       $('needle').setAttribute('transform', `rotate(${-(Math.atan2(dy, dx) - p.yaw + bearing) * 180 / Math.PI})`);
+      $('arrow').style.display = item.flight.plan ? 'none' : '';   // marathon: the map only, no arrow
       $('hud').textContent = `${item.flight.kind}, ${smokeText}${practice ? ' (practice)' : ''}`;
       const left = Math.max(0, limit - forces.length * STEP);
       $('clock').textContent = left >= 100 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left` : `${left.toFixed(0)} s left`;
@@ -273,8 +270,8 @@ async function main() {
   const controls = 'Fly to the green beam. The arrow shows roughly where it is.\nW/S or ↑/↓ forward and back · ←/→ turn · A/D slide · R give up\n\n'
     + 'Careful: hitting things damages the drone (top right). Light bumps are free, hard crashes cost a lot. At 0% it can\'t fly.\n'
     + 'Score up to 10,000 a flight: arrive, arrive fast, and keep the drone healthy. Every 0.1 s and every bit of health counts.';
-  const mcontrols = 'Marathon: a long, damaged building. The map (bottom left) is the building\'s floor plan: walls and doors only. '
-    + 'Collapses and debris are NOT on it, you find those yourself. 5 minutes per building.\n'
+  const mcontrols = 'Marathon: a long, damaged building. The map (bottom left) is its floor plan: walls, doors, your start (pink) and the beam (green). '
+    + 'It does NOT show where you are, and collapses and debris aren\'t on it: find your way like a real rescue pilot. 5 minutes per building.\n'
     + 'W/S or ↑/↓ forward and back · ←/→ turn · A/D slide · R give up';
   const rows = key => store.get(key) ?? [];
   const sum = (key, f) => rows(key).reduce((t, x) => t + (x[f] ?? 0), 0);
